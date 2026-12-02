@@ -257,6 +257,15 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <script>
 const PLAN = __PLAN_JSON__;
 
+function esc(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 const nodes = PLAN.nodes || [];
 const nodeMap = Object.fromEntries(nodes.map(n => [n.id, n]));
 
@@ -334,10 +343,12 @@ function getDescendants(id, acc = new Set()) {
 
 // 渲染 Header
 document.getElementById("project-title").textContent = PLAN.title || "tiny-grill 分形總綱";
+const invCount = (PLAN.invariants || []).length;
 document.getElementById("project-meta").innerHTML =
-  `<span>軌道：${PLAN.track || "未指定"}</span>` +
+  `<span>軌道：${esc(PLAN.track || "未指定")}</span>` +
   `<span>節點數：${nodes.length}</span>` +
-  (PLAN.first_push ? `<span>飛輪第一推：${PLAN.first_push}</span>` : "");
+  `<span>不變量：${invCount}</span>` +
+  (PLAN.first_push ? `<span>飛輪第一推：${esc(PLAN.first_push)}</span>` : "");
 
 const canvas = document.getElementById("canvas");
 const svg = document.getElementById("edges");
@@ -377,8 +388,8 @@ nodes.forEach(n => {
   const subCount = (n.subtasks || []).length;
   const blastCount = getDescendants(n.id).size;
   card.innerHTML = `
-    <div class="node-id"><span>${n.id}</span><span>波及 ${blastCount} 節點</span></div>
-    <div class="node-title">${n.title}</div>
+    <div class="node-id"><span>${esc(n.id)}</span><span>波及 ${blastCount} 節點</span></div>
+    <div class="node-title">${esc(n.title)}</div>
     <div class="node-stats"><span>子類目：${subCount}</span><span>依賴：${(n.deps || []).length}</span></div>
   `;
   card.onclick = () => selectNode(n.id);
@@ -403,7 +414,6 @@ function selectNode(id) {
   edgeElements.forEach(edge => {
     edge.classList.remove("upstream", "downstream", "dimmed");
     const { from, to } = edge.dataset;
-    if ((ups.has(from) || from === id) && (ups.has(to) || to === id) && to !== id ? false : false) {}
     if ((from === id || downs.has(from)) && downs.has(to)) {
       edge.classList.add("downstream");
     } else if ((ups.has(from)) && (ups.has(to) || to === id)) {
@@ -416,33 +426,58 @@ function selectNode(id) {
   renderSidebar(n, ups, downs);
 }
 
+function renderInvariantsHtml() {
+  const invs = PLAN.invariants || [];
+  if (!invs.length) return "";
+  const items = invs.map((inv, idx) =>
+    `<div style="font-size:12px; color:var(--text); padding:6px 8px; background:var(--card); border:1px solid var(--border); border-radius:6px;">
+       <strong style="color:var(--upstream)">INV-${idx + 1}:</strong> ${esc(inv)}
+     </div>`
+  ).join("");
+  return `<div class="section-label" style="margin-top:6px;">硬性不變量 (${invs.length})</div>${items}`;
+}
+
+function renderDefaultSidebar() {
+  const sidebar = document.getElementById("sidebar");
+  sidebar.innerHTML = `
+    <div class="section-label">點擊左側任一大方塊</div>
+    <p style="font-size:13px; color:var(--muted); line-height:1.6;">
+      選取節點後，圖上會即時顯示「一發動、萬法牽」的連鎖影響範圍，並在這裡展開該節點下的超細子類目、模型分級與驗收條件。
+    </p>
+    ${renderInvariantsHtml()}
+  `;
+}
+
 function clearSelection() {
   Object.values(cardElements).forEach(el => el.classList.remove("selected", "upstream", "downstream", "dimmed"));
   edgeElements.forEach(edge => edge.classList.remove("upstream", "downstream", "dimmed"));
+  renderDefaultSidebar();
 }
+
+renderDefaultSidebar();
 
 function renderSidebar(n, ups, downs) {
   const sidebar = document.getElementById("sidebar");
-  const upNames = [...ups].map(i => nodeMap[i]?.id || i).join(", ") || "無（起點節點）";
-  const downNames = [...downs].map(i => nodeMap[i]?.id || i).join(", ") || "無（孤立／終端節點，改動不波及他人）";
+  const upNames = [...ups].map(i => esc(nodeMap[i]?.id || i)).join(", ") || "無（起點節點）";
+  const downNames = [...downs].map(i => esc(nodeMap[i]?.id || i)).join(", ") || "無（孤立／終端節點，改動不波及他人）";
   const subsHtml = (n.subtasks || []).map(st => {
-    const m = (st.model || "flash").toLowerCase();
+    const m = esc((st.model || "flash").toLowerCase());
     return `
       <div class="subtask">
         <div class="subtask-head">
-          <div class="subtask-title">${st.id} ${st.title}</div>
+          <div class="subtask-title">${esc(st.id)} ${esc(st.title)}</div>
           <span class="badge ${m}">${m}</span>
         </div>
-        <div class="subtask-spec">${st.spec || ""}</div>
-        <div class="subtask-verify">驗收：${st.verify || "需附 Tool Trace"}</div>
+        <div class="subtask-spec">${esc(st.spec || "")}</div>
+        <div class="subtask-verify">驗收：${esc(st.verify || "需附 Tool Trace")}</div>
       </div>
     `;
   }).join("");
 
   sidebar.innerHTML = `
     <div>
-      <div class="section-label">${n.id}</div>
-      <h2 style="margin:4px 0 0; font-size:17px;">${n.title}</h2>
+      <div class="section-label">${esc(n.id)}</div>
+      <h2 style="margin:4px 0 0; font-size:17px;">${esc(n.title)}</h2>
     </div>
     <div class="impact-box">
       <div><strong style="color:var(--upstream)">上游依賴：</strong>${upNames}</div>
@@ -450,6 +485,7 @@ function renderSidebar(n, ups, downs) {
     </div>
     <div class="section-label">超細子類目 (${(n.subtasks || []).length})</div>
     ${subsHtml || '<div style="color:var(--muted);font-size:13px;">尚無子類目</div>'}
+    ${renderInvariantsHtml()}
   `;
 }
 </script>
@@ -458,17 +494,35 @@ function renderSidebar(n, ups, downs) {
 """
 
 
+def render_plan_to_html(data: Any) -> str:
+    """將已驗證的 plan dict 編譯為單檔 HTML 字串，並跳脫 </script> 避免標籤提早閉合。"""
+    payload = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    return HTML_TEMPLATE.replace("__PLAN_JSON__", payload)
+
+
 def main() -> int:
     if len(sys.argv) < 3:
-        print("用法: python3 render_graph.py <plan.json> <output.html>", file=sys.stderr)
+        print("用法: python3 render_graph.py <plan.json> <output.html> [--skip-validate]", file=sys.stderr)
         return 1
 
     plan_path = Path(sys.argv[1])
     out_path = Path(sys.argv[2])
+    skip_validate = "--skip-validate" in sys.argv[3:]
 
     data: Any = json.loads(plan_path.read_text(encoding="utf-8"))
+    if not skip_validate:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from validate_plan import validate_plan_data
+
+        errors = validate_plan_data(data)
+        if errors:
+            print(f"[FAIL] {plan_path} 未通過結構驗證，中止渲染：", file=sys.stderr)
+            for err in errors:
+                print(f"  - {err}", file=sys.stderr)
+            return 1
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    html = HTML_TEMPLATE.replace("__PLAN_JSON__", json.dumps(data, ensure_ascii=False))
+    html = render_plan_to_html(data)
     out_path.write_text(html, encoding="utf-8")
     print(f"已產出動態影響拓撲圖：{out_path}")
     return 0

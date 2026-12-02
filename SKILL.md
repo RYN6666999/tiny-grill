@@ -35,33 +35,37 @@ description: 超級加強版雙鑽石戰略審問與執行引擎。包含開場�
 
 ### 縱向維度（角色透鏡由淺入深，每題標明當前角色）
 1. `[筆錄員]`：去蕪存菁，畫出初步設計樹。
-2. `[迪士尼策略]`：依序切換 **夢想家**（不設限拉高天花板）$\rightarrow$ **實踐家**（最小可行路徑）$\rightarrow$ **批評家**（找最依賴運氣的環節）。
+2. `[迪士尼策略]`：依序切換 **夢想家**（不設限拉高天花板，套用「妄想目標」如快 100 倍 / 規模 1,000 倍）$\rightarrow$ **實踐家**（最小可行路徑）$\rightarrow$ **批評家**（找最依賴運氣的環節）。
 3. `[鋼人論證]`：先幫使用者的方案強化到宇宙最強版本，再指出「連滿分版都過不了的硬傷」。
-4. `[紅軍攻擊]`：模擬最強對手、惡意攻擊者或極端環境，用最低成本摧毀此方案，逼出防禦護城河。
+4. `[紅軍攻擊]`：模擬最強對手、惡意攻擊者或極端環境，執行**妄想拷問包**：
+   - **極限減法**：如果強制砍掉一半程式碼／流程步驟而不壞掉，哪一半是冗餘？
+   - **隱含不變量**：有哪些從沒寫下來、但一旦打破就會造成災難的系統不變量（Invariants）？
 
 ---
 
-## Step 3：五重收斂漏斗（極限壓縮）
+## Step 3：五重收斂漏斗（極限壓縮與鎖定不變量）
 
-停止新增想法，強制執行減法：
+停止新增想法，強制執行減法並鎖死底線：
 1. **奧卡姆剃刀**：砍掉所有「沒它核心價值依然成立」的枝節，寫死 **Kill List（明確不做的清單）**。
 2. **80/20 槓桿點**：選出能撬動 80% 結果的 1～2 個關鍵支點。
 3. **飛輪第一推**：定義阻力最低、能直接產生慣性並驗證核心假設的第一步。
 4. **正向成癮迴圈**：設計「行動 $\rightarrow$ 即時可見微勝利 $\rightarrow$ 觸發下一步」的正回饋機制。
-5. **模型分級標註**：為每個原子子任務標註建議模型等級（`pro` / `flash` / `flash_lite`），原則上複雜架構與狀態機用 `pro`，標準實作、CRUD、文件與測試用 `flash` 或 `flash_lite`。
+5. **硬性不變量與模型分級**：寫死專案級 **Invariants（絕不退讓的系統底線）**，並為每個原子子任務標註建議模型等級（`pro` / `flash` / `flash_lite`）與可證偽的驗收門檻（`verify`，優先採用屬性測試或可重跑腳本）。
 
 ---
 
 ## Step 4：產出「無廢話分形總綱」與「動態影響拓撲圖」
 
 1. 產出極簡、不帶散文解釋的分形任務總綱 `.grill/plan.json`（與人類可讀摘要 `.grill/plan.md`），結構見 [templates.md](references/templates.md)：
+   - **Project Invariants**：專案級硬性不變量陣列 `invariants`（至少 1 條）。
    - **Macro Nodes（粗框架大方塊）**：專案核心節點、上下游依賴 `deps`、預估影響半徑。
-   - **Atomic Subtasks（點開後的超細子類目）**：寫死的輸入/輸出規格、驗收標準、建議模型等級。
-2. 執行視覺化腳本產生互動式拓撲圖：
+   - **Atomic Subtasks（點開後的超細子類目）**：寫死的輸入/輸出規格 `spec`、客觀驗收標準 `verify`、建議模型等級 `model`。
+2. 執行硬性驗證與視覺化腳本（`validate_plan.py` 不過關則禁止進入 Step 5）：
    ```bash
+   python3 ~/.agents/skills/tiny-grill/scripts/validate_plan.py .grill/plan.json
    python3 ~/.agents/skills/tiny-grill/scripts/render_graph.py .grill/plan.json .grill/graph.html
    ```
-   產出的 `.grill/graph.html` 支援點擊任一節點即高亮顯示**上游依賴**與**下游連鎖波及範圍（一發動、萬法牽）**，並可展開查看超細子類目。
+   產出的 `.grill/graph.html` 支援點擊任一節點即高亮顯示**上游依賴**與**下游連鎖波及範圍（一發動、萬法牽）**，並可展開查看超細子類目與系統不變量。
 
 ---
 
@@ -73,11 +77,16 @@ description: 超級加強版雙鑽石戰略審問與執行引擎。包含開場�
 
 ---
 
-## Step 6：總管分級平行施工（附強制 Tool Trace）
+## Step 6：總管分級平行施工（附強制 Tool Trace 與機讀驗證）
 
 獲得核准後，由總管 Agent 依 `.grill/plan.json` 的依賴拓撲（DAG）分批派發任務：
 * **異質模型路由**：使用 `invoke_subagent` 並依節點標籤指定 `Model`（`pro` / `flash` / `flash_lite`），無依賴衝突的節點平行派發。
-* **強制 Tool Trace 契約**：每個執行 Sub-agent 的 Prompt 必須明文規定——**結束前必須將實際執行的指令、修改檔案與行號、真實 stdout/stderr 輸出與 Exit Code 寫入 `.grill/traces/<node-id>.log`**。沒有真實 Trace Log 的子任務，總管一律退回重跑，不採信口頭回報。
+* **強制 Tool Trace 契約**：每個執行 Sub-agent 的 Prompt 必須明文規定——**結束前必須將實際執行的指令、修改檔案與行號、真實 stdout/stderr 輸出與 Exit Code 寫入 `.grill/traces/<subtask-id>.log`**。
+* **機讀守門員**：每批施工完畢，總管必須執行：
+  ```bash
+  python3 ~/.agents/skills/tiny-grill/scripts/verify_traces.py .grill/plan.json .grill/traces
+  ```
+  未通過驗證（缺檔、無真實指令輸出、`EXIT_CODE != 0` 或自我檢查未全數 `PASS`）的子任務，一律退回重跑，不採信口頭回報。
 
 ---
 
@@ -85,16 +94,19 @@ description: 超級加強版雙鑽石戰略審問與執行引擎。包含開場�
 
 **鐵則：本步驟不可省略、不可外包、不可由同一執行上下文自我檢查。**
 
-所有子任務回報完成並附帶 Trace Log 後，總管必須開啟一個**全新乾淨上下文（Fresh Context）的 `pro` 等級 Sub-agent** 擔任「獨立審驗官」，只准輸入三樣東西：`.grill/plan.json`、實際產出檔案、`.grill/traces/*.log`。
+所有子任務回報完成並通過 `verify_traces.py` 後，總管必須開啟一個**全新乾淨上下文（Fresh Context）的 `pro` 等級 Sub-agent** 擔任「獨立審驗官」，只准輸入三樣東西：`.grill/plan.json`、實際產出檔案、`.grill/traces/*.log`。
 
 ### 雙軌審驗任務
 1. **接縫與螺絲檢查（Seam & Contract Audit）**：
    - **軟體軌**：檢查模組間的 API Schema、型別、錯誤碼、非同步時序、生命週期是否對齊（防止「各自看都對、接起來就漏水」）。
    - **企劃軌**：檢查各章節／模組間的假設、預算數字、法規條件、時間線是否互相矛盾。
-2. **全譜系實戰模擬攻擊（Adversarial Simulation）**：
+2. **不變量驗證與屬性測試（Invariants & Property-Based Verification）**：
+   - 針對 `.grill/plan.json` 中每一條 `invariants`，要嘛寫出並執行**屬性測試（Property-Based Testing / 隨機或邊界窮舉輸入）**證明其成立，要嘛找出能打穿它的**最小反例（Counterexample）**。
+   - **防復發鐵則**：審驗或除錯過程中修過的每一個 Bug，必須補成一條可重跑的回歸測試／屬性測試，不可只修單一特例。
+3. **全譜系實戰模擬攻擊（Adversarial Simulation）**：
    - **軟體軌**：擬定並實際執行攻擊腳本／測試，覆蓋：**資安**（越權、注入、外洩）、**記憶體與資源**（洩漏、錯位、邊界溢位）、**併發時序**（Race Condition、死鎖、斷線髒狀態）。
    - **企劃軌**：執行極端情境壓力測試（預算砍半、對手免費抄襲、法規突變、關鍵假設失效 50%）。
-3. **Debug 與二次驗收閉環**：
-   - 凡被打穿的漏洞，開出修復工單並更新 `.grill/traces/audit-fix-<round>.log`，修完後**必須重跑同一項模擬攻擊**驗證通過。
+4. **Debug 與二次驗收閉環**：
+   - 凡被打穿的漏洞或反例，開出修復工單並更新 `.grill/traces/audit-fix-<round>.log`，修完後**必須重跑同一項模擬攻擊／屬性測試**驗證通過，最終產出 `.grill/traces/audit.log`。
    - **熔斷機制**：若同一漏洞連續修復 **3 輪** 仍無法通過審驗，強制停止並將完整 Trace 與卡點報告交由人類介入裁決。
    - 審驗全數通過後，產出精簡結案報告（附 Trace 路徑與 `.grill/graph.html`），正式結案。
